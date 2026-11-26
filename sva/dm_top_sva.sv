@@ -51,14 +51,14 @@ module dm_top_sva
           (1'b1) |-> (BusWidth == 32 || BusWidth == 64))
       else $fatal(1, "DM needs a bus width of either 32 or 64 bits");
 
-  // Fail if the DM is not located on the zero page and one hart doesn't have two scratch registers.
+  // Fail if one hart doesn't have two scratch registers.
   genvar i;
   generate for (i = 0; i < NrHarts; i++)
     begin
       hart_info: assert property (
           @(posedge clk_i) disable iff (!rst_ni)
-              (1'b1) |-> ((DmBaseAddress > 0 && hartinfo_i[i].nscratch >= 2) || (DmBaseAddress == 0 && hartinfo_i[i].nscratch >= 1)))
-          else $fatal(1, "If the DM is not located at the zero page each hart needs at least two scratch registers %d %d",i, hartinfo_i[i].nscratch);
+              (1'b1) |-> (hartinfo_i[i].nscratch >= 2))
+          else $fatal(1, "Each hart needs at least two scratch registers %d %d",i, hartinfo_i[i].nscratch);
     end
   endgenerate
 
