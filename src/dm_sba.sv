@@ -57,6 +57,10 @@ module dm_sba #(
 
   localparam int BeIdxWidth = $clog2(BusWidth/8);
   dm::sba_state_e state_d, state_q;
+  // The debug spec v0.13.2 says to apply autoincrement only on _successful_
+  // address reads and data writes, but on _all_ data reads. Track whether the
+  // last requested access is a direct data read that should ignore bus failures.
+  logic is_direct_read_d, is_direct_read_q;
 
   logic [BusWidth-1:0]           address;
   logic                          req;
@@ -108,17 +112,24 @@ module dm_sba #(
     sberror_valid_o = 1'b0;
 
     addr_incr_en    = 1'b0;
+    is_direct_read_d = is_direct_read_q;
 
     state_d = state_q;
 
     unique case (state_q)
       dm::Idle: begin
         // debugger requested a read
-        if (sbaddress_write_valid_i && sbreadonaddr_i)  state_d = dm::Read;
+        if (sbaddress_write_valid_i && sbreadonaddr_i) begin
+          state_d = dm::Read;
+          is_direct_read_d = 1'b0;
+        end
         // debugger requested a write
         if (sbdata_write_valid_i) state_d = dm::Write;
         // perform another read
-        if (sbdata_read_valid_i && sbreadondata_i) state_d = dm::Read;
+        if (sbdata_read_valid_i && sbreadondata_i) begin
+          state_d = dm::Read;
+          is_direct_read_d = 1'b1;
+        end
       end
 
       dm::Read: begin
@@ -141,10 +152,12 @@ module dm_sba #(
           if (master_r_other_err_i) begin
             sberror_valid_o = 1'b1;
             sberror_o = 3'd7;
+            addr_incr_en = sbautoincrement_i && is_direct_read_q;
           // check whether there was a bus error (== bad address).
           end else if (master_r_err_i) begin
             sberror_valid_o = 1'b1;
             sberror_o = 3'd2;
+            addr_incr_en = sbautoincrement_i && is_direct_read_q;
           end else begin
             // auto-increment address
             addr_incr_en = sbautoincrement_i;
@@ -194,8 +207,10 @@ module dm_sba #(
   always_ff @(posedge clk_i or negedge rst_ni) begin : p_regs
     if (!rst_ni) begin
       state_q <= dm::Idle;
+      is_direct_read_q <= 1'b0;
     end else begin
       state_q <= state_d;
+      is_direct_read_q <= is_direct_read_d;
     end
   end
 
