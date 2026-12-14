@@ -15,7 +15,6 @@
 #define FLAGS 0x400
 #define FLAG_GO     0
 #define FLAG_RESUME 1
-#define FLAG_INT_MODE 2
 
         .option norvc
         .option capmode
@@ -130,18 +129,6 @@ _exception_intmode:
 
 going:
         sw zero, GOING(a0)       // When debug module sees this write, the GO flag is reset.
-        csrr s0, mhartid         // Ask the debug module what the target mode is
-        yadd s0, a0, s0
-        lbu s0, FLAGS(s0)
-        andi s0, s0, (1 << FLAG_INT_MODE)
-        beqz s0, going_capmode         // Different codepaths from here for intmode and capmode: there's
-                                       // nowhere else to save this information after we restore registers
-                                       // (which requires capmode)
-going_intmode:
-        RESTORE
-        ymodeswi
-        jal zero, whereto
-going_capmode:
         RESTORE
         jal zero, whereto
 

@@ -72,6 +72,7 @@ module dm_mem #(
   localparam logic [DbgAddressBits-1:0] ProgBufEndAddr      = (dm::DataAddr - 1);
   localparam logic [DbgAddressBits-1:0] AbstractCmdBaseAddr = (ProgBufBaseAddr - 4*10);
   localparam logic [DbgAddressBits-1:0] AbstractCmdEndAddr  = (ProgBufBaseAddr - 1);
+  localparam logic [DbgAddressBits-1:0] ModeSwAddr          = (ProgBufBaseAddr - 4);
 
   localparam logic [DbgAddressBits-1:0] WhereToAddr   = 'h300;
   localparam logic [DbgAddressBits-1:0] FlagsBaseAddr = 'h400;
@@ -90,6 +91,8 @@ module dm_mem #(
   logic [NrHarts-1:0] resuming_d, resuming_q;
   logic [NrHarts-1:0] int_mode_d, int_mode_q;
   logic               resume, go, going, int_mode;
+  // Not entering the progbuf, so don't need to save int_mode
+  logic               abstract_only;
 
   logic exception;
   logic unsupported_command;
@@ -129,6 +132,8 @@ module dm_mem #(
 
   // Abstract Command Access Register
   assign ac_ar       = dm::ac_ar_cmd_t'(cmd_i.control);
+  assign abstract_only = cmdbusy_o && !(cmd_i.cmdtype == dm::AccessRegister &&
+                                        ac_ar.postexec && !unsupported_command);
   assign debug_req_o = haltreq_i;
   assign halted_o    = halted_q;
   assign resuming_o  = resuming_q;
@@ -282,10 +287,10 @@ module dm_mem #(
             resuming_d_aligned[wdata_hartsel] = 1'b1;
           end
           IntModeAddr: begin
-            int_mode_d_aligned[wdata_hartsel] = 1'b1;
+            if (!abstract_only) int_mode_d_aligned[wdata_hartsel] = 1'b1;
           end
           CapModeAddr: begin
-            int_mode_d_aligned[wdata_hartsel] = 1'b0;
+            if (!abstract_only) int_mode_d_aligned[wdata_hartsel] = 1'b0;
           end
           // an exception occurred during execution
           ExceptionAddr: exception = 1'b1;
@@ -327,7 +332,7 @@ module dm_mem #(
               // keep this statement narrow to not catch invalid commands
               if (cmd_i.cmdtype == dm::AccessRegister &&
                   !ac_ar.transfer && ac_ar.postexec) begin
-                rdata_d = {32'b0, dm::jal('0, 21'(ProgBufBaseAddr)-21'(WhereToAddr))};
+                rdata_d = {32'b0, dm::jal('0, 21'(ModeSwAddr)-21'(WhereToAddr))};
               // this is a legit abstract cmd -> execute it
               end else begin
                 rdata_d = {32'b0, dm::jal('0, 21'(AbstractCmdBaseAddr)-21'(WhereToAddr))};
@@ -358,7 +363,7 @@ module dm_mem #(
             // release the corresponding hart
             if (({addr_i[DbgAddressBits-1:3], 3'b0} - FlagsBaseAddr[DbgAddressBits-1:0]) ==
               (DbgAddressBits'(hartsel) & {{(DbgAddressBits-3){1'b1}}, 3'b0})) begin
-              rdata[DbgAddressBits'(hartsel) & DbgAddressBits'(3'b111)] = {5'b0, int_mode, resume, go};
+              rdata[DbgAddressBits'(hartsel) & DbgAddressBits'(3'b111)] = {6'b0, resume, go};
             end
             rdata_d = rdata;
           end
@@ -382,11 +387,11 @@ module dm_mem #(
     // default memory
     // if ac_ar.transfer is not set then we can take a shortcut to the program buffer
     abstract_cmd[0][31:0]  = dm::illegal();
-    // load debug module base address into a0, this is shared among all commands
+    // load debug module base capability into a0, this is shared among all commands
     abstract_cmd[0][63:32] = dm::auipc(5'd10, '0);
-    // clr lowest 12b -> DM base offset
-    abstract_cmd[1][31:0]  = dm::srli(5'd10, 5'd10, 6'd12);
-    abstract_cmd[1][63:32] = dm::slli(5'd10, 5'd10, 6'd12);
+    // yaddi back to the DM base
+    abstract_cmd[1][31:0]  = dm::yaddi(5'd10, 5'd10, 12'(-(int'(AbstractCmdBaseAddr) + 4)));
+    abstract_cmd[1][63:32] = dm::nop();
     abstract_cmd[2][31:0]  = dm::nop();
     abstract_cmd[2][63:32] = dm::nop();
     abstract_cmd[3][31:0]  = dm::nop();
@@ -500,8 +505,8 @@ module dm_mem #(
         // still trying to execute the program buffer, makes it easier
         // for the debugger to recover
         if (ac_ar.postexec && !unsupported_command) begin
-          // issue a nop, we will automatically run into the program buffer
-          abstract_cmd[4][63:32] = dm::nop();
+          // Switch into the hart's mode for entry into the progbuf
+          abstract_cmd[4][63:32] = int_mode ? dm::ymodeswi() : dm::nop();
         end
       end
       // not supported at the moment
