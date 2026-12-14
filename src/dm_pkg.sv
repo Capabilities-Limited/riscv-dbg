@@ -432,6 +432,16 @@ package dm;
         offset[3:0], offset[10], 7'b11_000_11};
   endfunction
 
+  function automatic logic [31:0] ymodeswi();
+    return 32'h5610007b;
+  endfunction
+
+  function automatic logic [31:0] yaddi(logic[4:0] rd,
+                                        logic[4:0] rs1,
+                                        logic[11:0] imm);
+    return {imm, rs1, 3'b100, rd, 7'b1111011};
+  endfunction
+
   function automatic logic [31:0] ebreak ();
     return 32'h00100073;
   endfunction

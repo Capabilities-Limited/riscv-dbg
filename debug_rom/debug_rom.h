@@ -1,11 +1,11 @@
 // Auto-generated code
 
-const int reset_vec_size = 76;
+const int reset_vec_size = 66;
 
 uint32_t reset_vec[reset_vec_size] = {
     0x06c0006f,
     0x00000013,
-    0x1100006f,
+    0x0ec0006f,
     0x00000013,
     0x0a00006f,
     0x00000013,
@@ -61,22 +61,12 @@ uint32_t reset_vec[reset_vec_size] = {
     0x5610007b,
     0x00100073,
     0x10052423,
-    0xf1402473,
-    0x0685047b,
-    0x40044403,
-    0x00447413,
-    0x00040a63,
     0x7b202473,
     0x7b302573,
-    0x5610007b,
-    0x9f9ff06f,
-    0x7b202473,
-    0x7b302573,
-    0x9edff06f,
+    0xa11ff06f,
     0xf1402473,
     0x10852823,
     0x7b202473,
     0x7b302573,
-    0x7b200073,
-    0x00000000
+    0x7b200073
 };
